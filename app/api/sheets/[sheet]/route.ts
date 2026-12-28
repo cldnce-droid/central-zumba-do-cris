@@ -1,3 +1,5 @@
+import { reconcile } from "@/lib/finance/access";
+import { enabled, financeRows } from "@/lib/finance/source";
 import { NextRequest, NextResponse } from "next/server";
 import { isProfessorRequestAuthenticated } from "@/lib/auth/professorAuth";
 import {
@@ -26,7 +28,20 @@ export async function GET(
   try {
     const field = request.nextUrl.searchParams.get("field");
     const value = request.nextUrl.searchParams.get("value");
-    const rows = await readSheet(sheet, field && value !== null ? { field, value } : undefined);
+    let rows;
+    if (sheet === "Alunos" && enabled) {
+      // Check uniqueness against the full roster even on filtered logins.
+      const [all, finance] = await Promise.all([readSheet(sheet), financeRows().catch(() => null)]);
+      rows = all;
+      try {
+        if (!finance) throw Error("source");
+        rows = reconcile(all, finance).rows;
+      } catch {
+        console.error("Financeiro indisponível. Mantido status da Central.");
+      }
+    } else {
+      rows = await readSheet(sheet, field && value !== null ? { field, value } : undefined);
+    }
     const data =
       field && value !== null
         ? rows.filter((row) => field === "whatsapp" ? String(row[field] ?? "").replace(/\D/g, "") === value.replace(/\D/g, "") : String(row[field] ?? "") === value)
